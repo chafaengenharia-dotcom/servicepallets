@@ -45,6 +45,15 @@
 <div id="msg"></div>
 
 <script>
+// Mostra na tela qualquer erro de JavaScript (ajuda a diagnosticar a instalação)
+window.onerror = function (msg, arq, linha) {
+  var el = document.getElementById('app');
+  if (el) el.innerHTML = '<div class="card" style="border:2px solid #b00020"><b>Erro ao carregar o app</b><br>' +
+    String(msg).replace(/</g, '&lt;') + ' (linha ' + linha + ')<br><span class="muted">Mande um print desta mensagem.</span></div>';
+};
+</script>
+
+<script>
 /* ---------- utilidades ---------- */
 const CONDICOES = ['Novo', 'Semi-novo', 'Reformado'];
 const ENTREGAS = ['Retirada no local', 'Entrega própria', 'Logística Carambeí'];
