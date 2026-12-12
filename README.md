@@ -3,8 +3,13 @@
 ## Testar sem instalar nada (demo)
 Abra `demo/ServicePallets_demo.html` no navegador (ou o link da demo publicada). É o mesmo app, com o mesmo Code.gs,
 rodando com uma planilha simulada no próprio navegador. A barra amarela troca entre comprador, vendedor e Carambeí,
-mostra os e-mails simulados e reinicia os dados de exemplo. Depois de mudar `Index.html` ou `Code.gs`,
-rode `python3 demo/montar_demo.py` para gerar a demo de novo.
+mostra os e-mails simulados e reinicia os dados de exemplo. 
+## Como o código está organizado
+- `Code.gs`: servidor (Apps Script). Cole como está.
+- `src/app.js` e `src/pagina.html`: código da tela, legível. **Edite aqui**, não no Index.html.
+- `python3 montar.py` gera o `Index.html` (para colar no Apps Script) e a demo.
+- O `Index.html` leva o código da tela codificado em base64, porque o HtmlService do Apps Script
+  quebra JavaScript moderno embutido na página (corta o que vem depois de `//` e se perde em template strings).
 
 ## Como instalar no Google Apps Script
 
