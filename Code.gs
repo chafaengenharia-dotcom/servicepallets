@@ -142,7 +142,26 @@ function doPost(e) {
 
 /* ============================ BANCO (planilha) ============================ */
 
-function db_() { return SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('DB_ID')); }
+let DB_CACHE_ = null;
+/** Abre a planilha-banco. Se o setup() ainda não rodou, encontra a planilha e roda o setup sozinho. */
+function db_() {
+  if (DB_CACHE_) return DB_CACHE_;
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('DB_ID')) {
+    let ss = null;
+    try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { }
+    if (!ss) {
+      const arqs = DriveApp.getFilesByName('ServicePallets_DB');
+      if (arqs.hasNext()) ss = SpreadsheetApp.open(arqs.next());
+    }
+    if (!ss) throw new Error('App ainda não configurado: no editor do Apps Script, rode a função setup.');
+    props.setProperty('DB_ID', ss.getId());
+    DB_CACHE_ = ss;
+    setup(); // primeira vez: cria as abas, modelos, Config e o admin
+  }
+  DB_CACHE_ = DB_CACHE_ || SpreadsheetApp.openById(props.getProperty('DB_ID'));
+  return DB_CACHE_;
+}
 function aba_(nome) { return db_().getSheetByName(nome); }
 function agora() { return new Date().toISOString(); }
 function num(v) { return Number(String(v).replace(',', '.')) || 0; }
