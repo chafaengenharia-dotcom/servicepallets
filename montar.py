@@ -20,7 +20,10 @@ def gravar(caminho, texto):
     print('gerado', caminho, len(texto), 'bytes')
 
 pagina = ler('src', 'pagina.html')
+logo = 'data:image/jpeg;base64,' + base64.b64encode(open(os.path.join(RAIZ, 'assets', 'logo-carambei.jpg'), 'rb').read()).decode('ascii')
 app = ler('src', 'app.js')
+# A logo vai dentro do código da tela (que é codificado), para o HTML não ter sequências que o Apps Script estraga
+app = "const LOGO = '" + logo + "';\n" + app
 assert '%%APP%%' in pagina
 
 # ---------- Index.html para o Apps Script ----------

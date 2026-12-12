@@ -10,7 +10,10 @@
 const EMAIL_ADMIN = 'troque-pelo-email@gmail.com'; // e-mail do admin (Carambeí Pallets)
 
 const ABAS = {
-  Usuarios: ['id', 'tipo', 'nome', 'empresa', 'cnpj_cpf', 'email', 'whatsapp', 'cidade', 'uf', 'status', 'cobranca_comissao', 'criado_em'],
+  // Base de clientes (vendedores e compradores). Colunas novas vão sempre no FIM, para não desalinhar dados já gravados.
+  Usuarios: ['id', 'tipo', 'nome', 'empresa', 'cnpj_cpf', 'email', 'whatsapp', 'cidade', 'uf', 'status', 'cobranca_comissao', 'criado_em',
+    'tipo_pessoa', 'inscricao_estadual', 'telefone', 'cep', 'endereco', 'numero', 'bairro', 'chave_pix', 'frota_propria',
+    'capacidade_mensal', 'segmento', 'observacoes', 'aceite_termos_em', 'ultimo_acesso'],
   Modelos: ['modelo', 'norma', 'dimensoes_mm', 'entradas', 'face', 'madeira', 'fixacao',
     'carga_estatica_kg', 'carga_dinamica_kg', 'carga_rack_kg', 'tratamento', 'aplicacoes'],
   Anuncios: ['id', 'vendedor_id', 'titulo', 'modelo', 'norma', 'dimensoes_mm', 'entradas', 'face', 'madeira', 'fixacao',
@@ -160,6 +163,16 @@ function db_() {
     setup(); // primeira vez: cria as abas, modelos, Config e o admin
   }
   DB_CACHE_ = DB_CACHE_ || SpreadsheetApp.openById(props.getProperty('DB_ID'));
+  // Versão nova do código com colunas novas: acrescenta os cabeçalhos que faltam (uma vez só)
+  const versao = JSON.stringify(ABAS).length + '';
+  if (props.getProperty('ESQUEMA') !== versao) {
+    Object.keys(ABAS).forEach(nome => {
+      let sh = DB_CACHE_.getSheetByName(nome);
+      if (!sh) sh = DB_CACHE_.insertSheet(nome);
+      sh.getRange(1, 1, 1, ABAS[nome].length).setValues([ABAS[nome]]).setFontWeight('bold');
+    });
+    props.setProperty('ESQUEMA', versao);
+  }
   return DB_CACHE_;
 }
 function aba_(nome) { return db_().getSheetByName(nome); }
@@ -239,7 +252,9 @@ function verificarCodigo(email, codigo) {
   cache.remove('cod_' + email);
   const token = Utilities.getUuid();
   cache.put('tok_' + token, email, 21600);
-  return { token: token, usuario: acharPor('Usuarios', 'email', email) };
+  const usuario = acharPor('Usuarios', 'email', email);
+  if (usuario) atualizar('Usuarios', usuario.id, { ultimo_acesso: agora() });
+  return { token: token, usuario: usuario };
 }
 
 function sessao_(token) {
@@ -259,20 +274,49 @@ function cadastrar(token, d) {
   const s = sessao_(token);
   if (s.usuario) return s.usuario;
   const tipo = d.tipo === 'vendedor' ? 'vendedor' : 'comprador';
+  if (!d.nome || !d.whatsapp || !d.cidade) throw new Error('Preencha nome, WhatsApp e cidade');
+  if (!d.aceite) throw new Error('É preciso aceitar os termos de uso');
   return comTrava_(() => {
-    const u = inserir('Usuarios', {
-      id: novoId('U', 'Usuarios'), tipo: tipo, nome: d.nome, empresa: d.empresa || '', cnpj_cpf: d.cnpj_cpf || '',
-      email: s.email, whatsapp: String(d.whatsapp || '').replace(/\D/g, ''), cidade: d.cidade, uf: String(d.uf || '').toUpperCase(),
+    const u = inserir('Usuarios', Object.assign(dadosPerfil_(d, tipo), {
+      id: novoId('U', 'Usuarios'), tipo: tipo, email: s.email,
       status: tipo === 'vendedor' ? 'pendente' : 'aprovado',
-      cobranca_comissao: tipo === 'vendedor' ? (d.cobranca_comissao === 'boleto_mensal' ? 'boleto_mensal' : 'pix') : '',
-      criado_em: agora()
-    });
+      aceite_termos_em: agora(), ultimo_acesso: agora(), criado_em: agora()
+    }));
     if (tipo === 'vendedor') avisar_(EMAIL_ADMIN, 'Novo vendedor aguardando aprovação', u.nome + ' (' + u.email + ') de ' + u.cidade + '-' + u.uf);
     return u;
   });
 }
 
 function eu(token) { return sessao_(token).usuario; }
+
+const SO_DIGITOS = v => String(v || '').replace(/\D/g, '');
+/** Campos do perfil que o próprio cliente preenche (cadastro e "Meus dados"). */
+function dadosPerfil_(d, tipo) {
+  const r = {
+    nome: d.nome, empresa: d.empresa || '', tipo_pessoa: d.tipo_pessoa === 'PF' ? 'PF' : 'PJ',
+    cnpj_cpf: d.cnpj_cpf || '', inscricao_estadual: d.inscricao_estadual || '',
+    whatsapp: SO_DIGITOS(d.whatsapp), telefone: SO_DIGITOS(d.telefone), cep: SO_DIGITOS(d.cep),
+    endereco: d.endereco || '', numero: d.numero || '', bairro: d.bairro || '',
+    cidade: d.cidade, uf: String(d.uf || '').toUpperCase(), observacoes: d.observacoes || ''
+  };
+  if (tipo === 'vendedor' || tipo === 'admin') {
+    r.cobranca_comissao = d.cobranca_comissao === 'boleto_mensal' ? 'boleto_mensal' : 'pix';
+    r.chave_pix = d.chave_pix || '';
+    r.frota_propria = d.frota_propria === 'sim' ? 'sim' : 'nao';
+    r.capacidade_mensal = d.capacidade_mensal || '';
+  } else {
+    r.segmento = d.segmento || '';
+  }
+  return r;
+}
+
+/** "Meus dados": o cliente atualiza o próprio cadastro. */
+function atualizarPerfil(token, d) {
+  const u = usuarioLogado_(token);
+  if (!d.nome || !d.whatsapp || !d.cidade) throw new Error('Preencha nome, WhatsApp e cidade');
+  atualizar('Usuarios', u.id, dadosPerfil_(d, u.tipo));
+  return acharPor('Usuarios', 'id', u.id);
+}
 
 /* ============================ MODELOS E ANÚNCIOS ============================ */
 
@@ -730,6 +774,22 @@ function boletosMensais_(pedidos) {
     grupos[k].pedidos.push(p.id);
   });
   return Object.keys(grupos).map(k => grupos[k]);
+}
+
+/** Base de clientes para o painel: cadastro + números de compras e vendas. */
+function adminClientes(token) {
+  admin_(token);
+  const pedidos = lerTudo('Pedidos').filter(p => ['Recusado', 'Cancelado'].indexOf(p.status) < 0);
+  const anuncios = lerTudo('Anuncios');
+  return lerTudo('Usuarios').map(u => {
+    const compras = pedidos.filter(p => p.comprador_id === u.id);
+    const vendas = pedidos.filter(p => p.vendedor_id === u.id);
+    return Object.assign({}, u, {
+      n_compras: compras.length, total_compras: arred(compras.reduce((t, p) => t + num(p.subtotal), 0)),
+      n_vendas: vendas.length, total_vendas: arred(vendas.reduce((t, p) => t + num(p.subtotal), 0)),
+      anuncios_ativos: anuncios.filter(a => a.vendedor_id === u.id && a.status === 'ativo').length
+    });
+  }).reverse();
 }
 
 function adminDefinirStatusUsuario(token, usuarioId, status) {

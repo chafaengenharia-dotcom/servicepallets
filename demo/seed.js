@@ -18,8 +18,17 @@
     setup();
     store.mails = [];
     const COB = { 'U-0002': 'pix', 'U-0003': 'boleto_mensal', 'U-0004': 'boleto_mensal', 'U-0005': 'pix', 'U-0006': 'pix' };
+    const EXTRA = {
+      'U-0002': { cnpj_cpf: '12.345.678/0001-01', endereco: 'Rua das Araucárias', numero: '1200', bairro: 'Centro', cep: '83702000', frota_propria: 'sim', capacidade_mensal: '3000', chave_pix: '12345678000101' },
+      'U-0003': { cnpj_cpf: '23.456.789/0001-02', endereco: 'Rodovia da Uva', numero: '850', bairro: 'Roça Grande', cep: '83402000', frota_propria: 'nao', capacidade_mensal: '1200', chave_pix: 'financeiro@palletscolombo.com' },
+      'U-0004': { cnpj_cpf: '34.567.890/0001-03', endereco: 'Av. Rui Barbosa', numero: '4500', bairro: 'Afonso Pena', cep: '83045000', frota_propria: 'sim', capacidade_mensal: '5000', chave_pix: '34567890000103' },
+      'U-0005': { cnpj_cpf: '45.678.901/0001-04', endereco: 'Rua Xavier da Silva', numero: '310', bairro: 'Vila Bancária', cep: '83601000', frota_propria: 'sim', capacidade_mensal: '800', chave_pix: '41999990004' },
+      'U-0006': { cnpj_cpf: '56.789.012/0001-05', endereco: 'Rua XV de Novembro', numero: '77', bairro: 'Centro', cep: '83320000', frota_propria: 'nao', capacidade_mensal: '600' },
+      'U-0007': { cnpj_cpf: '67.890.123/0001-06', endereco: 'Rua João Bettega', numero: '3000', bairro: 'Cidade Industrial', cep: '81070000', segmento: 'Distribuidora / atacado', inscricao_estadual: '9012345678' }
+    };
     const u = (id, tipo, nome, empresa, email, whats, cidade, status) =>
-      inserir('Usuarios', { id, tipo, nome, empresa, email, whatsapp: whats, cidade, uf: 'PR', status, cobranca_comissao: COB[id] || '', criado_em: agora() });
+      inserir('Usuarios', Object.assign({ id, tipo, nome, empresa, email, whatsapp: whats, cidade, uf: 'PR', status, tipo_pessoa: 'PJ', cobranca_comissao: COB[id] || '',
+        criado_em: agora(), aceite_termos_em: agora(), ultimo_acesso: agora() }, EXTRA[id] || {}));
     // U-0001 = Carambeí (admin), criado pelo setup(). Lançamento: Curitiba e região, 5 vendedores
     u('U-0002', 'vendedor', 'Marcos Lima', 'Pallets Araucária', 'vendedor@demo.com', '41999990001', 'Araucária', 'aprovado');
     u('U-0003', 'vendedor', 'Ana Souza', 'Pallets Colombo', 'semfrota@demo.com', '41999990002', 'Colombo', 'aprovado');
@@ -78,7 +87,7 @@
   const css = document.createElement('style');
   css.textContent = `#demoBar{background:#fff7e0;border-bottom:1px solid #e9d9a8;padding:8px 12px;font-size:13px}
     #demoBar b{color:#8a5a00} #demoBar button{border:1px solid #c9a94f;background:#fff;border-radius:999px;padding:4px 10px;margin:3px 4px 0 0;font-size:12px;cursor:pointer}
-    #demoBar button.on{background:#c0571b;color:#fff;border-color:#c0571b}
+    #demoBar button.on{background:#8a5a00;color:#fff;border-color:#8a5a00}
     #caixa{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20}
     #caixa .in{background:#fff;max-width:520px;margin:40px auto;border-radius:12px;padding:16px;max-height:80vh;overflow:auto}
     #demoToast{display:none;position:fixed;top:10px;left:12px;right:12px;max-width:560px;margin:0 auto;background:#fff7e0;border:1px solid #c9a94f;border-radius:10px;padding:10px 12px;z-index:30;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.15)}

@@ -24,6 +24,10 @@ mostra os e-mails simulados e reinicia os dados de exemplo.
 7. Na aba **Config** da planilha, preencha (se quiser) `comissao_pct`, `frete_agenciadora_km`, `frete_agenciadora_minimo`
    e `raio_agenciadora_km`. Deixando o valor por km vazio, o frete da Carambeí é cotado à mão no painel admin.
 
+## Base de clientes (aba Usuarios)
+
+A aba `Usuarios` da planilha guarda vendedores e compradores: tipo (PJ/PF), CNPJ/CPF, inscrição estadual, contatos, endereço completo, data do aceite dos termos e último acesso. Vendedores têm ainda frota própria, capacidade mensal, chave Pix e forma de pagar a comissão; compradores têm o segmento. As colunas novas ficam no fim da aba, então uma planilha antiga continua funcionando (o `setup()` acrescenta o que falta). No app, a Carambeí vê tudo em **Admin > Clientes**, com busca e o total comprado/vendido de cada um. Cada cliente edita os próprios dados em **Perfil**.
+
 ## Pagamento pelo app (Mercado Pago)
 1. Crie ou use a conta Mercado Pago da Carambeí e acesse https://www.mercadopago.com.br/developers/panel/app.
 2. Crie uma aplicação (Checkout Pro) e copie o **Access Token** (comece pelo de teste).

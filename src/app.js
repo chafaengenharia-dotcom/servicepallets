@@ -57,29 +57,45 @@ function aviso(t) { const m = $('#msg'); m.textContent = t; m.style.display = 'b
 function form(sel) { const o = {}; new FormData($(sel)).forEach((v, k) => { o[k] = o[k] ? o[k] + ';' + v : v; }); return o; }
 
 /* ---------- navegação ---------- */
+const ICONES = {
+  inicio: '<path d="M3 7h18l-2 12H5L3 7z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/>',
+  pedidos: '<path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  vender: '<path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M3 9h18M9 20v-6h6v6"/>',
+  admin: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  perfil: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/>'
+};
+const icone = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONES[n]}</svg>`;
+const ehVendedor = () => est.usuario && (est.usuario.tipo === 'vendedor' || est.usuario.tipo === 'admin');
 function montarNav() {
   const u = est.usuario;
-  const itens = [['inicio', '🏠', 'Início'], ['pedidos', '📦', 'Pedidos']];
-  if (u.tipo === 'vendedor' || u.tipo === 'admin') itens.push(['meus', '🪵', 'Meus anúncios']);
-  if (u.tipo === 'admin') itens.push(['admin', '⚙️', 'Admin']);
-  itens.push(['perfil', '👤', 'Perfil']);
-  $('#nav').innerHTML = itens.map(([id, ic, nome]) =>
-    `<button class="${est.tela === id ? 'ativo' : ''}" onclick="ir('${id}')"><span class="ic">${ic}</span>${nome}</button>`).join('');
+  const itens = [['inicio', 'Comprar'], ['pedidos', 'Minhas compras']];
+  if (ehVendedor()) itens.push(['vender', 'Vender']);
+  if (u.tipo === 'admin') itens.push(['admin', 'Admin']);
+  itens.push(['perfil', 'Perfil']);
+  const atual = { anuncio: 'inicio', pedir: 'inicio', meus: 'vender', editar: 'vender' }[est.tela] || est.tela;
+  $('#nav').innerHTML = itens.map(([id, nome]) =>
+    `<button class="${atual === id ? 'ativo' : ''} ${id === 'vender' ? 'vender' : ''}" onclick="ir('${id}')">${icone(id)}${nome}</button>`).join('');
   $('#nav').style.display = 'flex';
 }
 function ir(tela, arg) {
+  if (tela === 'meus') { tela = 'vender'; arg = 'anuncios'; }
   est.tela = tela; window.scrollTo(0, 0);
+  const vend = tela === 'vender' || tela === 'editar';
+  document.body.classList.toggle('vend', vend);
+  $('#modo').style.display = vend ? 'inline-block' : 'none';
+  $('#modo').textContent = 'Área do vendedor';
   if (est.usuario) montarNav();
-  ({ inicio: telaInicio, anuncio: telaAnuncio, pedir: telaPedir, pedidos: telaPedidos, meus: telaMeus,
+  ({ inicio: telaInicio, anuncio: telaAnuncio, pedir: telaPedir, pedidos: telaPedidos, vender: telaVender,
      editar: telaEditar, admin: telaAdmin, perfil: telaPerfil })[tela](arg);
 }
-function sair() { localStorage.removeItem('sp_token'); est.token = null; est.usuario = null; $('#nav').style.display = 'none'; telaEntrar(); }
+function sair() { localStorage.removeItem('sp_token'); est.token = null; est.usuario = null; $('#nav').style.display = 'none'; document.body.classList.remove('vend'); $('#modo').style.display = 'none'; telaEntrar(); }
 
 /* ---------- 1. Entrar / cadastro ---------- */
 function telaEntrar() {
   $('#app').innerHTML = `
-    <div class="card"><h2>Entrar</h2>
-      <p class="muted">Compre e venda pallets perto de você. Informe seu e-mail para receber um código.</p>
+    <div class="card"><div class="entrar"><img src="${LOGO}" alt="Carambeí Pallets">
+      <h2 style="margin-top:10px">Pallets perto de você</h2>
+      <p class="muted">Compre de vendedores da sua região ou venda seus pallets. Entre com seu e-mail: enviamos um código de acesso.</p></div>
       <form id="fEmail" onsubmit="event.preventDefault(); pedirCodigo()">
         <label>E-mail</label><input name="email" type="email" required>
         <button class="btn">Receber código</button></form>
@@ -92,27 +108,55 @@ async function pedirCodigo() { est.email = form('#fEmail').email; await api('sol
 async function conferirCodigo() {
   const r = await api('verificarCodigo', est.email, form('#fCod').codigo);
   est.token = r.token; localStorage.setItem('sp_token', r.token);
-  if (r.usuario) { est.usuario = r.usuario; ir('inicio'); } else telaCadastro();
+  if (r.usuario) { est.usuario = r.usuario; ir(ehVendedor() && r.usuario.tipo !== 'admin' ? 'vender' : 'inicio'); } else telaCadastro();
 }
+const SEGMENTOS = ['Indústria', 'Distribuidora / atacado', 'Transportadora / logística', 'Agronegócio', 'Comércio / varejo', 'Construção', 'Outro'];
+/* Campos do cadastro do cliente: usados no cadastro e em "Meus dados". */
+function camposPerfil(u, tipo) {
+  const v = k => esc(u[k] || '');
+  const vend = tipo === 'vendedor' || tipo === 'admin';
+  return `
+    <h3>Dados da empresa ou pessoa</h3>
+    <label>Tipo</label><select name="tipo_pessoa"><option value="PJ" ${u.tipo_pessoa !== 'PF' ? 'selected' : ''}>Empresa (CNPJ)</option><option value="PF" ${u.tipo_pessoa === 'PF' ? 'selected' : ''}>Pessoa física (CPF)</option></select>
+    <label>Nome do responsável</label><input name="nome" value="${v('nome')}" required>
+    <label>Empresa / nome fantasia</label><input name="empresa" value="${v('empresa')}">
+    <div class="linha"><div><label>CNPJ ou CPF</label><input name="cnpj_cpf" value="${v('cnpj_cpf')}"></div>
+      <div><label>Inscrição estadual</label><input name="inscricao_estadual" value="${v('inscricao_estadual')}" placeholder="opcional"></div></div>
+    <h3>Contato</h3>
+    <div class="linha"><div><label>WhatsApp com DDD</label><input name="whatsapp" inputmode="tel" value="${v('whatsapp')}" required></div>
+      <div><label>Telefone (opcional)</label><input name="telefone" inputmode="tel" value="${v('telefone')}"></div></div>
+    <h3>Endereço</h3>
+    <div class="linha"><div><label>CEP</label><input name="cep" inputmode="numeric" value="${v('cep')}"></div>
+      <div style="flex:2 1 200px"><label>Rua</label><input name="endereco" value="${v('endereco')}"></div></div>
+    <div class="linha"><div><label>Número</label><input name="numero" value="${v('numero')}"></div>
+      <div style="flex:2 1 200px"><label>Bairro</label><input name="bairro" value="${v('bairro')}"></div></div>
+    <div class="linha"><div style="flex:2 1 200px"><label>Cidade</label><input name="cidade" value="${v('cidade')}" required></div>
+      <div><label>UF</label><select name="uf">${opts(UFS, u.uf || 'PR')}</select></div></div>
+    <div id="boxVend" style="display:${vend ? 'block' : 'none'}">
+      <h3>Dados de vendedor</h3>
+      <label>Tem frota própria para entregar?</label><select name="frota_propria"><option value="nao">Não, uso a logística da Carambeí ou o cliente retira</option><option value="sim" ${u.frota_propria === 'sim' ? 'selected' : ''}>Sim, entrego com veículo próprio</option></select>
+      <label>Capacidade aproximada (pallets por mês)</label><input name="capacidade_mensal" type="number" min="0" value="${v('capacidade_mensal')}">
+      <label>Chave Pix para receber os repasses</label><input name="chave_pix" value="${v('chave_pix')}">
+      <label>Comissão das vendas com pagamento combinado: como prefere pagar?</label><select name="cobranca_comissao">${opts2(COBRANCAS, u.cobranca_comissao || 'pix')}</select></div>
+    <div id="boxComp" style="display:${vend ? 'none' : 'block'}">
+      <label>Segmento da sua empresa</label><select name="segmento">${opts(SEGMENTOS, u.segmento, 'Escolha')}</select></div>
+    <label>Observações (opcional)</label><textarea name="observacoes" rows="2">${v('observacoes')}</textarea>`;
+}
+function trocarTipoCadastro(t) { $('#boxVend').style.display = t === 'vendedor' ? 'block' : 'none'; $('#boxComp').style.display = t === 'vendedor' ? 'none' : 'block'; }
 function telaCadastro() {
   $('#app').innerHTML = `
     <div class="card"><h2>Complete seu cadastro</h2>
       <form id="fCad" onsubmit="event.preventDefault(); salvarCadastro()">
-        <label>Você quer</label><select name="tipo" onchange="$('#boxCob').style.display = this.value === 'vendedor' ? 'block' : 'none'"><option value="comprador">Comprar pallets</option><option value="vendedor">Vender pallets (e também comprar)</option></select>
-        <div id="boxCob" style="display:none"><label>Comissão de vendas com pagamento combinado: como prefere pagar?</label>
-          <select name="cobranca_comissao">${opts2(COBRANCAS)}</select></div>
-        <label>Nome</label><input name="nome" required>
-        <label>Empresa (opcional)</label><input name="empresa">
-        <label>CNPJ ou CPF</label><input name="cnpj_cpf">
-        <label>WhatsApp com DDD</label><input name="whatsapp" inputmode="tel" required>
-        <div class="linha"><div><label>Cidade</label><input name="cidade" required></div>
-          <div><label>UF</label><select name="uf">${opts(UFS, 'PR')}</select></div></div>
-        <button class="btn">Salvar</button></form></div>`;
+        <label>Você quer</label><select name="tipo" onchange="trocarTipoCadastro(this.value)"><option value="comprador">Comprar pallets</option><option value="vendedor">Vender pallets (e também comprar)</option></select>
+        ${camposPerfil({}, 'comprador')}
+        <label style="color:var(--texto);display:flex;gap:8px;align-items:flex-start;margin-top:14px"><input type="checkbox" name="aceite" value="sim" style="width:auto;margin-top:3px" required>
+          <span>Li e aceito os termos de uso do ServicePallets e autorizo a Carambeí Pallets a guardar meus dados para operar os pedidos.</span></label>
+        <button class="btn">Salvar cadastro</button></form></div>`;
 }
 async function salvarCadastro() {
   est.usuario = await api('cadastrar', est.token, form('#fCad'));
   if (est.usuario.status === 'pendente') aviso('Cadastro enviado. A Carambeí Pallets vai aprovar seu perfil de vendedor.');
-  ir('inicio');
+  ir(est.usuario.tipo === 'vendedor' ? 'vender' : 'inicio');
 }
 
 /* ---------- 2. Início (catálogo) ---------- */
@@ -169,6 +213,11 @@ async function telaAnuncio(id) {
 }
 
 /* ---------- 4. Fazer pedido ---------- */
+function enderecoUsuario() {
+  const u = est.usuario || {};
+  const rua = [u.endereco, u.numero].filter(Boolean).join(', ');
+  return [rua, u.bairro].filter(Boolean).join(' - ') + (u.cidade ? (rua ? ', ' : '') + u.cidade + ' - ' + (u.uf || '') : '');
+}
 function telaPedir() {
   const a = est.anuncio;
   const pags = String(a.pagamentos || 'app;combinado').split(';').filter(Boolean);
@@ -180,7 +229,7 @@ function telaPedir() {
         <label>Quantidade (mín. ${esc(a.qtd_minima)}, estoque ${esc(a.estoque)})</label>
         <input name="quantidade" type="number" min="${esc(a.qtd_minima)}" max="${esc(a.estoque)}" value="${esc(a.qtd_minima)}" oninput="calcTotal()" required>
         <label>Endereço de entrega (rua, número, cidade - UF)</label>
-        <div class="linha"><input name="endereco_entrega" id="endereco" style="flex:3"><button type="button" class="btn sec peq" style="flex:1;margin:0" onclick="calcularFrete()">Calcular frete</button></div>
+        <div class="linha"><input name="endereco_entrega" id="endereco" style="flex:3" value="${esc(enderecoUsuario())}"><button type="button" class="btn sec peq" style="flex:1;margin:0" onclick="calcularFrete()">Calcular frete</button></div>
         <div id="opFrete" class="muted" style="margin-top:8px">Calcule o frete para ver as opções de entrega.</div>
         <label>Pagamento</label>
         ${pags.map((x, i) => `<label style="color:var(--texto)"><input type="radio" name="forma_pagamento" value="${x}" style="width:auto" ${i === 0 ? 'checked' : ''}> ${esc(PAGAMENTOS[x] || x)}</label>`).join('')}
@@ -188,7 +237,7 @@ function telaPedir() {
         <label>Observação</label><textarea name="observacao" rows="2"></textarea>
         <div class="card" style="margin-top:12px" id="resumo"></div>
         <button class="btn">Confirmar pedido</button></form></div>`;
-  if (!/Entrega própria|Logística/.test(a.entrega)) calcularFrete();
+  if (!/Entrega própria|Logística/.test(a.entrega) || $('#endereco').value) calcularFrete();
   calcTotal();
 }
 async function calcularFrete() {
@@ -225,10 +274,12 @@ async function confirmarPedido() {
 
 /* ---------- 5. Pedidos e acompanhamento ---------- */
 async function telaPedidos() {
-  $('#app').innerHTML = '<h2>Pedidos</h2><div id="lista"></div>';
-  const lista = await api('meusPedidos', est.token);
-  est.pedidos = lista;
-  $('#lista').innerHTML = lista.length ? lista.map(cardPedido).join('') : '<p class="muted">Você ainda não tem pedidos.</p>';
+  est.recarregar = telaPedidos;
+  $('#app').innerHTML = '<h2>Minhas compras</h2><div id="lista"></div>';
+  const todos = await api('meusPedidos', est.token);
+  est.pedidos = todos;
+  const lista = todos.filter(p => p.papel === 'comprador');
+  $('#lista').innerHTML = lista.length ? lista.map(cardPedido).join('') : '<div class="card muted">Você ainda não comprou pallets. Veja as ofertas em Comprar.</div>';
 }
 function cardPedido(p) {
   const zap = p.outro_whatsapp ? `<a class="btn sec peq" target="_blank" href="${WHATSAPP}55${esc(p.outro_whatsapp)}?text=${encodeURIComponent('Olá! Sobre o pedido ' + p.id + ' no ServicePallets')}">WhatsApp</a>` : '';
@@ -237,7 +288,7 @@ function cardPedido(p) {
     ? (p.frete === '' ? '<p class="muted">Aguardando a Carambeí informar o frete.</p>'
       : `<button class="btn peq" onclick="pagar('${esc(p.id)}')">Pagar ${brl(p.total)}</button><button class="btn sec peq" onclick="conferir('${esc(p.id)}')">Já paguei</button>`) : '';
   const aval = p.status === 'Entregue' && !p.ja_avaliei && p.papel !== 'admin' ? `<button class="btn peq" onclick="avaliarPedido('${esc(p.id)}')">Avaliar ★</button>` : '';
-  return `<div class="card">
+  return `<div class="card ${p.status === 'Novo' && p.papel === 'vendedor' ? 'novo' : ''}">
     <div class="anuncio" style="cursor:default">${p.foto ? `<img src="${esc(p.foto)}" alt="">` : '<div class="thumb"></div>'}
       <div><b>${esc(p.id)} · ${esc(p.titulo)}</b>
         <div class="status st-${esc(String(p.status).replace(' ', '-'))}">${esc(p.status)}</div>
@@ -299,31 +350,63 @@ async function mudar(id, novo) {
   }
   if (novo === 'Cancelado' && !(await dialogo('Cancelar o pedido ' + id + '?'))) return;
   await api('mudarStatus', est.token, id, novo, coment);
-  telaPedidos();
+  (est.recarregar || telaPedidos)();
 }
 async function avaliarPedido(id) {
   const r = await dialogo('Avaliar pedido ' + id, `<label>Nota</label><select name="nota">${[5, 4, 3, 2, 1].map(n => `<option value="${n}">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</option>`).join('')}</select>
     <label>Comentário (opcional)</label><textarea name="c" rows="2"></textarea>`);
   if (!r) return;
   await api('avaliar', est.token, id, r.nota, r.c);
-  aviso('Obrigado pela avaliação!'); telaPedidos();
+  aviso('Obrigado pela avaliação!'); (est.recarregar || telaPedidos)();
 }
 
-/* ---------- 6. Meus anúncios ---------- */
-async function telaMeus() {
-  if (est.usuario.status !== 'aprovado') { $('#app').innerHTML = '<div class="card">Seu cadastro de vendedor está em análise pela Carambeí Pallets.</div>'; return; }
-  $('#app').innerHTML = `<button class="btn" onclick="ir('editar')">+ Novo anúncio</button><div id="lista" style="margin-top:12px"></div>`;
-  const lista = await api('meusAnuncios', est.token);
-  est.meus = lista;
-  $('#lista').innerHTML = lista.map(a => `<div class="card anuncio" style="cursor:default">
-      ${a.fotos[0] ? `<img src="${esc(a.fotos[0])}" alt="">` : '<div class="thumb"></div>'}
-      <div><b>${esc(a.titulo)}</b><div class="preco">${brl(a.preco_unit)}</div>
-        <div class="muted">Estoque ${esc(a.estoque)} · <b>${esc(a.status)}</b></div>
-        <button class="btn sec peq" onclick="ir('editar','${esc(a.id)}')">Editar</button>
-        <button class="btn sec peq" onclick="alternar('${esc(a.id)}','${a.status === 'ativo' ? 'pausado' : 'ativo'}')">${a.status === 'ativo' ? 'Pausar' : 'Ativar'}</button></div></div>`).join('')
-    || '<p class="muted">Você ainda não tem anúncios.</p>';
+/* ---------- 6. Área do vendedor ---------- */
+async function telaVender(sub) {
+  est.sub = sub = sub || est.sub || 'pedidos';
+  est.recarregar = () => telaVender(sub);
+  const u = est.usuario;
+  const cab = `<div class="faixa"><div class="muted">Área do vendedor</div><h2>${esc(u.empresa || u.nome)}</h2>
+    <div class="muted">${esc(u.cidade)}-${esc(u.uf)} · ${u.frota_propria === 'sim' ? 'entrega com frota própria' : 'sem frota própria (logística Carambeí ou retirada)'}</div></div>`;
+  if (u.status !== 'aprovado') {
+    $('#app').innerHTML = cab + `<div class="card novo"><b>Cadastro em análise</b><p class="muted">A Carambeí Pallets está conferindo seus dados. Quando aprovar, você recebe um e-mail e já pode publicar seus pallets aqui.</p></div>`;
+    return;
+  }
+  $('#app').innerHTML = cab + '<div id="kpis" class="kpis"></div><div class="abas">' +
+    `<button class="${sub === 'pedidos' ? 'on' : ''}" onclick="ir('vender','pedidos')">Pedidos de venda</button>` +
+    `<button class="${sub === 'anuncios' ? 'on' : ''}" onclick="ir('vender','anuncios')">Meus anúncios</button></div><div id="lista"></div>`;
+  const [pedidos, anuncios] = await Promise.all([api('meusPedidos', est.token), api('meusAnuncios', est.token)]);
+  est.meus = anuncios;
+  const vendas = pedidos.filter(p => p.papel === 'vendedor');
+  const mes = new Date().toISOString().slice(0, 7);
+  const valida = p => ['Recusado', 'Cancelado'].indexOf(p.status) < 0;
+  const doMes = vendas.filter(p => valida(p) && String(p.criado_em).slice(0, 7) === mes);
+  const novos = vendas.filter(p => p.status === 'Novo').length;
+  const andamento = vendas.filter(p => valida(p) && p.status !== 'Novo' && p.status !== 'Entregue').length;
+  const pct = est.cfg && est.cfg.comissao_pct !== undefined ? Number(est.cfg.comissao_pct) : 10;
+  const bruto = doMes.reduce((t, p) => t + Number(p.subtotal || 0), 0);
+  $('#kpis').innerHTML = `
+    <div class="kpi ${novos ? 'alerta' : ''}"><b>${novos}</b><span>novo(s) pedido(s) para responder</span></div>
+    <div class="kpi"><b>${andamento}</b><span>em andamento</span></div>
+    <div class="kpi"><b>${brl(bruto)}</b><span>vendas no mês (${doMes.length})</span></div>
+    <div class="kpi"><b>${brl(bruto * (1 - pct / 100))}</b><span>você recebe no mês (aprox., menos ${pct}% de comissão)</span></div>
+    <div class="kpi"><b>${anuncios.filter(a => a.status === 'ativo').length}</b><span>anúncio(s) ativo(s)</span></div>`;
+  if (sub === 'pedidos') {
+    const ordem = p => p.status === 'Novo' ? 0 : valida(p) && p.status !== 'Entregue' ? 1 : 2;
+    const lista = vendas.slice().sort((a, b) => ordem(a) - ordem(b));
+    $('#lista').innerHTML = lista.length ? lista.map(cardPedido).join('')
+      : '<div class="card muted">Nenhum pedido de venda ainda. Quando um comprador pedir, ele aparece aqui e você recebe um e-mail.</div>';
+  } else {
+    $('#lista').innerHTML = `<button class="btn" style="margin:0 0 12px" onclick="ir('editar')">+ Novo anúncio</button>` +
+      (anuncios.map(a => `<div class="card anuncio" style="cursor:default">
+        ${a.fotos[0] ? `<img src="${esc(a.fotos[0])}" alt="">` : '<div class="thumb"></div>'}
+        <div><b>${esc(a.titulo)}</b><div class="preco">${brl(a.preco_unit)}</div>
+          <div class="muted">Estoque ${esc(a.estoque)} · <b style="color:${a.status === 'ativo' ? 'var(--verde)' : 'var(--cinza)'}">${a.status === 'ativo' ? 'Ativo' : 'Pausado'}</b></div>
+          <button class="btn sec peq" onclick="ir('editar','${esc(a.id)}')">Editar</button>
+          <button class="btn sec peq" onclick="alternar('${esc(a.id)}','${a.status === 'ativo' ? 'pausado' : 'ativo'}')">${a.status === 'ativo' ? 'Pausar' : 'Ativar'}</button></div></div>`).join('')
+      || '<div class="card muted">Você ainda não tem anúncios. Publique o primeiro.</div>');
+  }
 }
-async function alternar(id, st) { await api('pausarAnuncio', est.token, id, st); telaMeus(); }
+async function alternar(id, st) { await api('pausarAnuncio', est.token, id, st); telaVender('anuncios'); }
 
 /* ---------- 7. Novo / editar anúncio ---------- */
 function telaEditar(id) {
@@ -410,12 +493,27 @@ function reduzirFoto(arq) {
 }
 
 /* ---------- 8. Admin ---------- */
-async function telaAdmin() {
+async function telaAdmin(sub) {
+  est.subAdm = sub = sub || est.subAdm || 'resumo';
+  const abas = `<h2>Painel Carambeí Pallets</h2><div class="abas">
+    <button class="${sub === 'resumo' ? 'on' : ''}" onclick="ir('admin','resumo')">Resumo</button>
+    <button class="${sub === 'pedidos' ? 'on' : ''}" onclick="ir('admin','pedidos')">Pedidos</button>
+    <button class="${sub === 'clientes' ? 'on' : ''}" onclick="ir('admin','clientes')">Clientes</button></div>`;
+  est.recarregar = () => telaAdmin(sub);
+  if (sub === 'clientes') return telaClientes(abas);
+  if (sub === 'pedidos') {
+    $('#app').innerHTML = abas + '<p class="muted">Todos os pedidos da plataforma. Nos pedidos com Logística Carambeí, é você quem atualiza a entrega.</p><div id="lista"></div>';
+    const ativos = p => ['Recusado', 'Cancelado', 'Entregue'].indexOf(p.status) < 0;
+    const lista = (await api('meusPedidos', est.token)).filter(p => p.papel !== 'comprador').sort((a, b) => (ativos(b) && b.acoes.length ? 1 : 0) - (ativos(a) && a.acoes.length ? 1 : 0));
+    $('#lista').innerHTML = lista.map(cardPedido).join('') || '<div class="card muted">Nenhum pedido.</div>';
+    return;
+  }
   const d = await api('adminPainel', est.token);
-  $('#app').innerHTML = `<h2>Painel Carambeí Pallets</h2>
-    <div class="linha"><div class="card"><div class="muted">Pedidos hoje</div><div class="preco">${d.pedidosHoje}</div></div>
-      <div class="card"><div class="muted">Em aberto</div><div class="preco">${d.pedidosAbertos}</div></div>
-      <div class="card"><div class="muted">Anúncios ativos</div><div class="preco">${d.anunciosAtivos}</div></div></div>
+  $('#app').innerHTML = `${abas}
+    <div class="kpis"><div class="kpi"><b>${d.pedidosHoje}</b><span>pedidos hoje</span></div>
+      <div class="kpi"><b>${d.pedidosAbertos}</b><span>em aberto</span></div>
+      <div class="kpi"><b>${d.anunciosAtivos}</b><span>anúncios ativos</span></div>
+      <div class="kpi ${d.pendentes.length ? 'alerta' : ''}"><b>${d.pendentes.length}</b><span>vendedor(es) para aprovar</span></div></div>
     <h2>Vendedores aguardando aprovação</h2>
     ${d.pendentes.map(u => `<div class="card"><b>${esc(u.empresa || u.nome)}</b><div class="muted">${esc(u.email)} · ${esc(u.whatsapp)} · ${esc(u.cidade)}-${esc(u.uf)} · ${esc(u.cnpj_cpf)}</div>
       <button class="btn peq" onclick="decidir('${esc(u.id)}','aprovado')">Aprovar</button>
@@ -438,30 +536,67 @@ async function telaAdmin() {
       <button class="btn peq" onclick="repassar('${esc(p.id)}')">Marcar repasse feito</button></div>`).join('') || '<p class="muted">Nenhum repasse pendente.</p>'}`;
 }
 async function definirFrete(id) { await api('adminDefinirFrete', est.token, id, $('#fr-' + id).value); telaAdmin(); }
-async function receber(ids, tipo) { if (await dialogo('Confirmar o recebimento (' + ids.join(', ') + ')?')) { await api('adminMarcarCobranca', est.token, ids, tipo); telaAdmin(); } }
+async function receber(ids, tipo) { if (await dialogo('Confirmar o recebimento (' + ids.join(', ') + ')?')) { await api('adminMarcarCobranca', est.token, ids, tipo); telaAdmin('resumo'); } }
 async function repassar(id) { if (await dialogo('Confirmar que o repasse do pedido ' + id + ' foi feito?')) { await api('adminMarcarRepasse', est.token, id); telaAdmin(); } }
 async function decidir(id, st) { await api('adminDefinirStatusUsuario', est.token, id, st); telaAdmin(); }
 
-/* ---------- Perfil ---------- */
-function telaPerfil() {
-  const u = est.usuario;
-  $('#app').innerHTML = `<div class="card"><h2>${esc(u.nome)}</h2>
-    <p class="muted">${esc(u.empresa)}<br>${esc(u.email)}<br>${esc(u.whatsapp)}<br>${esc(u.cidade)}-${esc(u.uf)}<br>Perfil: ${esc(u.tipo)} (${esc(u.status)})</p>
-    ${u.tipo === 'vendedor' ? `<label>Comissão das vendas com pagamento combinado (10%)</label>
-      <select onchange="mudarCobranca(this.value)">${opts2(COBRANCAS, u.cobranca_comissao || 'pix')}</select>
-      <p class="muted">Nas vendas pagas pelo app, a comissão já sai descontada do repasse.</p>` : ''}
-    <button class="btn sec" onclick="sair()">Sair</button></div>`;
+/* ---------- 8b. Base de clientes (admin) ---------- */
+async function telaClientes(abas) {
+  est.clientes = await api('adminClientes', est.token);
+  $('#app').innerHTML = `${abas}
+    <input id="bCli" placeholder="Buscar por nome, empresa, cidade, CNPJ ou e-mail" oninput="filtrarClientes()">
+    <div class="filtros" style="margin-top:8px"><select id="fCli" onchange="filtrarClientes()"><option value="">Todos</option><option value="vendedor">Vendedores</option><option value="comprador">Compradores</option><option value="pendente">Aguardando aprovação</option></select></div>
+    <div id="resCli" class="muted" style="margin:8px 0"></div><div id="lista"></div>`;
+  filtrarClientes();
+}
+function filtrarClientes() {
+  const b = $('#bCli').value.toLowerCase(), f = $('#fCli').value;
+  const lista = est.clientes.filter(u => (!f || (f === 'pendente' ? u.status === 'pendente' : f === 'vendedor' ? (u.tipo === 'vendedor' || u.tipo === 'admin') : u.tipo === f))
+    && (!b || [u.nome, u.empresa, u.cidade, u.cnpj_cpf, u.email, u.whatsapp].join(' ').toLowerCase().indexOf(b) >= 0));
+  const nv = est.clientes.filter(u => u.tipo !== 'comprador').length;
+  $('#resCli').textContent = `${est.clientes.length} clientes: ${nv} vendedor(es) e ${est.clientes.length - nv} comprador(es). Mostrando ${lista.length}.`;
+  $('#lista').innerHTML = lista.map(cardCliente).join('') || '<div class="card muted">Nenhum cliente encontrado.</div>';
+}
+function cardCliente(u) {
+  const vend = u.tipo !== 'comprador';
+  const linha = (r, v) => v ? `<tr><td>${r}</td><td>${esc(v)}</td></tr>` : '';
+  const end = [[u.endereco, u.numero].filter(Boolean).join(', '), u.bairro, u.cep && 'CEP ' + u.cep].filter(Boolean).join(' - ');
+  return `<details class="card"><summary style="cursor:pointer;list-style:none">
+      <b>${esc(u.empresa || u.nome)}</b> <span class="tag">${vend ? (u.tipo === 'admin' ? 'Carambeí' : 'Vendedor') : 'Comprador'}</span>${u.status !== 'aprovado' ? ` <span class="tag" style="background:#fff3dc;color:var(--ambar)">${esc(u.status)}</span>` : ''}
+      <div class="muted">${esc(u.cidade)}-${esc(u.uf)} · ${vend ? `${u.n_vendas} venda(s), ${brl(u.total_vendas)} · ${u.anuncios_ativos} anúncio(s)` : `${u.n_compras} compra(s), ${brl(u.total_compras)}`}</div></summary>
+    <table class="tabela" style="margin-top:8px">
+      ${linha('Responsável', u.nome)}${linha(u.tipo_pessoa === 'PF' ? 'CPF' : 'CNPJ', u.cnpj_cpf)}${linha('Inscrição estadual', u.inscricao_estadual)}
+      ${linha('E-mail', u.email)}${linha('WhatsApp', u.whatsapp)}${linha('Telefone', u.telefone)}${linha('Endereço', end)}
+      ${vend ? linha('Frota própria', u.frota_propria === 'sim' ? 'Sim' : 'Não') + linha('Capacidade/mês', u.capacidade_mensal && u.capacidade_mensal + ' pallets') + linha('Chave Pix', u.chave_pix) + linha('Comissão do combinado', COBRANCAS[u.cobranca_comissao]) : linha('Segmento', u.segmento)}
+      ${vend && u.n_compras ? linha('Também comprou', u.n_compras + ' pedido(s), ' + brl(u.total_compras)) : ''}
+      ${linha('Observações', u.observacoes)}${linha('Cliente desde', dataBR(u.criado_em))}${linha('Último acesso', dataBR(u.ultimo_acesso))}
+    </table>
+    ${u.whatsapp ? `<a class="btn sec peq" target="_blank" href="${WHATSAPP}55${esc(u.whatsapp)}">WhatsApp</a>` : ''}
+    ${u.status === 'pendente' ? `<button class="btn peq" onclick="decidir('${esc(u.id)}','aprovado')">Aprovar</button>` : ''}</details>`;
 }
 
-async function mudarCobranca(v) { est.usuario = await api('atualizarCobrancaComissao', est.token, v); aviso('Preferência salva'); }
+/* ---------- Perfil / Meus dados ---------- */
+function telaPerfil() {
+  const u = est.usuario;
+  const papel = u.tipo === 'admin' ? 'Carambeí (administrador)' : u.tipo === 'vendedor' ? 'Vendedor e comprador' : 'Comprador';
+  $('#app').innerHTML = `<div class="card"><h2>Meus dados</h2>
+      <p class="muted">${esc(u.email)} · ${papel}${u.status !== 'aprovado' ? ' (' + esc(u.status) + ')' : ''}</p>
+      <form id="fPerfil" onsubmit="event.preventDefault(); salvarPerfil()">${camposPerfil(u, u.tipo)}
+        <p class="muted">Nas vendas pagas pelo app, a comissão já sai descontada do repasse.</p>
+        <button class="btn">Salvar alterações</button></form>
+      ${u.tipo === 'comprador' ? '<p class="muted" style="margin-top:14px">Quer vender pallets também? Fale com a Carambeí Pallets para ativar sua área de vendedor.</p>' : ''}
+      <button class="btn sec" onclick="sair()">Sair</button></div>`;
+}
+async function salvarPerfil() { est.usuario = await api('atualizarPerfil', est.token, form('#fPerfil')); aviso('Dados salvos'); }
 
 /* ---------- início ---------- */
 (async function () {
+  $('#logo').src = LOGO;
   api('listarModelos').then(m => { est.modelos = m; }).catch(() => {});
   api('configPublica').then(c => { est.cfg = c; }).catch(() => {});
   if (!est.token) return telaEntrar();
   try {
     est.usuario = await api('eu', est.token);
-    est.usuario ? ir('inicio') : telaCadastro();
+    est.usuario ? ir(est.usuario.tipo === 'vendedor' ? 'vender' : 'inicio') : telaCadastro();
   } catch (e) { telaEntrar(); }
 })();
