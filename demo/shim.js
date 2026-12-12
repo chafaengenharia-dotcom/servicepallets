@@ -5,7 +5,7 @@
  * distância é estimada por uma tabela de cidades.
  * ===================================================================== */
 (function () {
-  const CHAVE = 'servicepallets_demo_v3';
+  const CHAVE = 'servicepallets_demo_v4';
   let store;
   try { store = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { store = null; }
   store = store || { sheets: {}, props: {}, cache: {}, mails: [] };

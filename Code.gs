@@ -10,7 +10,7 @@
 const EMAIL_ADMIN = 'troque-pelo-email@gmail.com'; // e-mail do admin (Carambeí Pallets)
 
 const ABAS = {
-  Usuarios: ['id', 'tipo', 'nome', 'empresa', 'cnpj_cpf', 'email', 'whatsapp', 'cidade', 'uf', 'status', 'criado_em'],
+  Usuarios: ['id', 'tipo', 'nome', 'empresa', 'cnpj_cpf', 'email', 'whatsapp', 'cidade', 'uf', 'status', 'cobranca_comissao', 'criado_em'],
   Modelos: ['modelo', 'norma', 'dimensoes_mm', 'entradas', 'face', 'madeira', 'fixacao',
     'carga_estatica_kg', 'carga_dinamica_kg', 'carga_rack_kg', 'tratamento', 'aplicacoes'],
   Anuncios: ['id', 'vendedor_id', 'titulo', 'modelo', 'norma', 'dimensoes_mm', 'entradas', 'face', 'madeira', 'fixacao',
@@ -19,7 +19,7 @@ const ABAS = {
     'entrega', 'raio_km', 'frete_faixas', 'pagamentos', 'descricao', 'foto_urls', 'status', 'criado_em'],
   Pedidos: ['id', 'anuncio_id', 'vendedor_id', 'comprador_id', 'quantidade', 'preco_unit', 'subtotal',
     'logistica', 'distancia_km', 'frete', 'total', 'forma_pagamento', 'endereco_entrega', 'data_desejada', 'observacao',
-    'status', 'motivo', 'mp_preference_id', 'mp_payment_id', 'pago_em', 'comissao', 'repasse_valor', 'repasse_status', 'cobranca_valor', 'cobranca_status',
+    'status', 'motivo', 'mp_preference_id', 'mp_payment_id', 'pago_em', 'comissao', 'repasse_valor', 'repasse_status', 'comissao_cobranca', 'comissao_cobranca_status', 'frete_cobranca_status', 'entregue_em',
     'criado_em', 'atualizado_em'],
   Historico_Pedidos: ['pedido_id', 'status_anterior', 'status_novo', 'usuario_id', 'data', 'comentario'],
   Avaliacoes: ['pedido_id', 'avaliador_id', 'avaliado_id', 'nota', 'comentario', 'data'],
@@ -237,7 +237,9 @@ function cadastrar(token, d) {
     const u = inserir('Usuarios', {
       id: novoId('U', 'Usuarios'), tipo: tipo, nome: d.nome, empresa: d.empresa || '', cnpj_cpf: d.cnpj_cpf || '',
       email: s.email, whatsapp: String(d.whatsapp || '').replace(/\D/g, ''), cidade: d.cidade, uf: String(d.uf || '').toUpperCase(),
-      status: tipo === 'vendedor' ? 'pendente' : 'aprovado', criado_em: agora()
+      status: tipo === 'vendedor' ? 'pendente' : 'aprovado',
+      cobranca_comissao: tipo === 'vendedor' ? (d.cobranca_comissao === 'boleto_mensal' ? 'boleto_mensal' : 'pix') : '',
+      criado_em: agora()
     });
     if (tipo === 'vendedor') avisar_(EMAIL_ADMIN, 'Novo vendedor aguardando aprovação', u.nome + ' (' + u.email + ') de ' + u.cidade + '-' + u.uf);
     return u;
@@ -518,12 +520,19 @@ function mudarStatus(token, pedidoId, novo, comentario) {
     if (novo === 'Cancelado' && p.status === 'Aguardando pagamento') devolverEstoque_(p);
 
     const mud = { status: novo, motivo: comentario || p.motivo, atualizado_em: agora() };
-    // Pagamento combinado: o dinheiro não passa pela plataforma, então na entrega a Carambeí registra o que tem a receber:
-    // a comissão (do vendedor) e, se a logística foi dela, o frete (do comprador)
+    if (novo === 'Entregue') mud.entregue_em = agora();
+    // Pagamento combinado: o dinheiro não passa pela plataforma. Na entrega a Carambeí registra o que tem a receber:
+    // a comissão, paga pelo VENDEDOR (Pix a cada pedido ou boleto mensal, como ele escolheu no cadastro),
+    // e, se a logística foi dela, o frete, pago pelo COMPRADOR
     if (novo === 'Entregue' && p.forma_pagamento === 'combinado') {
+      const v = acharPor('Usuarios', 'id', p.vendedor_id) || {};
       mud.comissao = comissao_(p.subtotal);
-      mud.cobranca_valor = arred(mud.comissao + (p.logistica === 'agenciadora' ? num(p.frete) : 0));
-      mud.cobranca_status = 'pendente';
+      mud.comissao_cobranca = v.cobranca_comissao === 'boleto_mensal' ? 'boleto_mensal' : 'pix';
+      mud.comissao_cobranca_status = 'pendente';
+      if (p.logistica === 'agenciadora') mud.frete_cobranca_status = 'pendente';
+      if (mud.comissao_cobranca === 'pix' && v.email) {
+        avisar_(v.email, 'Comissão do pedido ' + p.id, 'Pedido entregue. Comissão da plataforma: ' + reais(mud.comissao) + ', a pagar por Pix à Carambeí Pallets.');
+      }
     }
     atualizar('Pedidos', p.id, mud);
     historico_(p.id, p.status, novo, u.id, comentario);
@@ -677,8 +686,24 @@ function adminPainel(token) {
     anunciosAtivos: lerTudo('Anuncios').filter(a => a.status === 'ativo').length,
     freteACotar: pedidos.filter(p => p.logistica === 'agenciadora' && p.frete === '' && ['Novo', 'Aguardando pagamento'].indexOf(p.status) >= 0),
     repasses: pedidos.filter(p => p.repasse_status === 'pendente'),
-    cobrancas: pedidos.filter(p => p.cobranca_status === 'pendente')
+    comissoesPix: pedidos.filter(p => p.comissao_cobranca_status === 'pendente' && p.comissao_cobranca === 'pix'),
+    boletosMensais: boletosMensais_(pedidos),
+    fretesReceber: pedidos.filter(p => p.frete_cobranca_status === 'pendente')
   };
+}
+
+/** Comissões de pagamento combinado em boleto mensal, agrupadas por vendedor e mês da entrega. */
+function boletosMensais_(pedidos) {
+  const nomes = {}; lerTudo('Usuarios').forEach(u => { nomes[u.id] = u.empresa || u.nome; });
+  const grupos = {};
+  pedidos.filter(p => p.comissao_cobranca_status === 'pendente' && p.comissao_cobranca === 'boleto_mensal').forEach(p => {
+    const mes = String(p.entregue_em || p.atualizado_em).slice(0, 7);
+    const k = p.vendedor_id + '|' + mes;
+    grupos[k] = grupos[k] || { vendedor_id: p.vendedor_id, vendedor: nomes[p.vendedor_id] || p.vendedor_id, mes: mes, total: 0, pedidos: [] };
+    grupos[k].total = arred(grupos[k].total + num(p.comissao));
+    grupos[k].pedidos.push(p.id);
+  });
+  return Object.keys(grupos).map(k => grupos[k]);
 }
 
 function adminDefinirStatusUsuario(token, usuarioId, status) {
@@ -707,11 +732,23 @@ function adminMarcarRepasse(token, pedidoId) {
   return true;
 }
 
-function adminMarcarCobranca(token, pedidoId) {
+/** tipo: 'comissao' (vendedor) ou 'frete' (comprador). Aceita uma lista de pedidos (boleto mensal). */
+function adminMarcarCobranca(token, pedidoIds, tipo) {
   const u = admin_(token);
-  atualizar('Pedidos', pedidoId, { cobranca_status: 'recebida', atualizado_em: agora() });
-  historico_(pedidoId, '', '', u.id, 'Comissão/frete do pagamento combinado recebidos');
+  [].concat(pedidoIds).forEach(id => {
+    const campo = tipo === 'frete' ? 'frete_cobranca_status' : 'comissao_cobranca_status';
+    const m = {}; m[campo] = 'recebida';
+    atualizar('Pedidos', id, m);
+    historico_(id, '', '', u.id, tipo === 'frete' ? 'Frete Carambeí recebido do comprador' : 'Comissão recebida do vendedor');
+  });
   return true;
+}
+
+/** O vendedor muda como prefere pagar a comissão dos pedidos combinados. */
+function atualizarCobrancaComissao(token, forma) {
+  const u = usuarioLogado_(token);
+  atualizar('Usuarios', u.id, { cobranca_comissao: forma === 'boleto_mensal' ? 'boleto_mensal' : 'pix' });
+  return acharPor('Usuarios', 'id', u.id);
 }
 
 /** Valores públicos usados nas telas (ex.: prévia de quanto o vendedor recebe). */

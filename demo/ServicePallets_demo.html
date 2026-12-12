@@ -54,7 +54,7 @@
  * distância é estimada por uma tabela de cidades.
  * ===================================================================== */
 (function () {
-  const CHAVE = 'servicepallets_demo_v3';
+  const CHAVE = 'servicepallets_demo_v4';
   let store;
   try { store = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { store = null; }
   store = store || { sheets: {}, props: {}, cache: {}, mails: [] };
@@ -221,7 +221,7 @@
 const EMAIL_ADMIN = 'carambei@demo.com'; // e-mail do admin (Carambeí Pallets)
 
 const ABAS = {
-  Usuarios: ['id', 'tipo', 'nome', 'empresa', 'cnpj_cpf', 'email', 'whatsapp', 'cidade', 'uf', 'status', 'criado_em'],
+  Usuarios: ['id', 'tipo', 'nome', 'empresa', 'cnpj_cpf', 'email', 'whatsapp', 'cidade', 'uf', 'status', 'cobranca_comissao', 'criado_em'],
   Modelos: ['modelo', 'norma', 'dimensoes_mm', 'entradas', 'face', 'madeira', 'fixacao',
     'carga_estatica_kg', 'carga_dinamica_kg', 'carga_rack_kg', 'tratamento', 'aplicacoes'],
   Anuncios: ['id', 'vendedor_id', 'titulo', 'modelo', 'norma', 'dimensoes_mm', 'entradas', 'face', 'madeira', 'fixacao',
@@ -230,7 +230,7 @@ const ABAS = {
     'entrega', 'raio_km', 'frete_faixas', 'pagamentos', 'descricao', 'foto_urls', 'status', 'criado_em'],
   Pedidos: ['id', 'anuncio_id', 'vendedor_id', 'comprador_id', 'quantidade', 'preco_unit', 'subtotal',
     'logistica', 'distancia_km', 'frete', 'total', 'forma_pagamento', 'endereco_entrega', 'data_desejada', 'observacao',
-    'status', 'motivo', 'mp_preference_id', 'mp_payment_id', 'pago_em', 'comissao', 'repasse_valor', 'repasse_status', 'cobranca_valor', 'cobranca_status',
+    'status', 'motivo', 'mp_preference_id', 'mp_payment_id', 'pago_em', 'comissao', 'repasse_valor', 'repasse_status', 'comissao_cobranca', 'comissao_cobranca_status', 'frete_cobranca_status', 'entregue_em',
     'criado_em', 'atualizado_em'],
   Historico_Pedidos: ['pedido_id', 'status_anterior', 'status_novo', 'usuario_id', 'data', 'comentario'],
   Avaliacoes: ['pedido_id', 'avaliador_id', 'avaliado_id', 'nota', 'comentario', 'data'],
@@ -448,7 +448,9 @@ function cadastrar(token, d) {
     const u = inserir('Usuarios', {
       id: novoId('U', 'Usuarios'), tipo: tipo, nome: d.nome, empresa: d.empresa || '', cnpj_cpf: d.cnpj_cpf || '',
       email: s.email, whatsapp: String(d.whatsapp || '').replace(/\D/g, ''), cidade: d.cidade, uf: String(d.uf || '').toUpperCase(),
-      status: tipo === 'vendedor' ? 'pendente' : 'aprovado', criado_em: agora()
+      status: tipo === 'vendedor' ? 'pendente' : 'aprovado',
+      cobranca_comissao: tipo === 'vendedor' ? (d.cobranca_comissao === 'boleto_mensal' ? 'boleto_mensal' : 'pix') : '',
+      criado_em: agora()
     });
     if (tipo === 'vendedor') avisar_(EMAIL_ADMIN, 'Novo vendedor aguardando aprovação', u.nome + ' (' + u.email + ') de ' + u.cidade + '-' + u.uf);
     return u;
@@ -729,12 +731,19 @@ function mudarStatus(token, pedidoId, novo, comentario) {
     if (novo === 'Cancelado' && p.status === 'Aguardando pagamento') devolverEstoque_(p);
 
     const mud = { status: novo, motivo: comentario || p.motivo, atualizado_em: agora() };
-    // Pagamento combinado: o dinheiro não passa pela plataforma, então na entrega a Carambeí registra o que tem a receber:
-    // a comissão (do vendedor) e, se a logística foi dela, o frete (do comprador)
+    if (novo === 'Entregue') mud.entregue_em = agora();
+    // Pagamento combinado: o dinheiro não passa pela plataforma. Na entrega a Carambeí registra o que tem a receber:
+    // a comissão, paga pelo VENDEDOR (Pix a cada pedido ou boleto mensal, como ele escolheu no cadastro),
+    // e, se a logística foi dela, o frete, pago pelo COMPRADOR
     if (novo === 'Entregue' && p.forma_pagamento === 'combinado') {
+      const v = acharPor('Usuarios', 'id', p.vendedor_id) || {};
       mud.comissao = comissao_(p.subtotal);
-      mud.cobranca_valor = arred(mud.comissao + (p.logistica === 'agenciadora' ? num(p.frete) : 0));
-      mud.cobranca_status = 'pendente';
+      mud.comissao_cobranca = v.cobranca_comissao === 'boleto_mensal' ? 'boleto_mensal' : 'pix';
+      mud.comissao_cobranca_status = 'pendente';
+      if (p.logistica === 'agenciadora') mud.frete_cobranca_status = 'pendente';
+      if (mud.comissao_cobranca === 'pix' && v.email) {
+        avisar_(v.email, 'Comissão do pedido ' + p.id, 'Pedido entregue. Comissão da plataforma: ' + reais(mud.comissao) + ', a pagar por Pix à Carambeí Pallets.');
+      }
     }
     atualizar('Pedidos', p.id, mud);
     historico_(p.id, p.status, novo, u.id, comentario);
@@ -888,8 +897,24 @@ function adminPainel(token) {
     anunciosAtivos: lerTudo('Anuncios').filter(a => a.status === 'ativo').length,
     freteACotar: pedidos.filter(p => p.logistica === 'agenciadora' && p.frete === '' && ['Novo', 'Aguardando pagamento'].indexOf(p.status) >= 0),
     repasses: pedidos.filter(p => p.repasse_status === 'pendente'),
-    cobrancas: pedidos.filter(p => p.cobranca_status === 'pendente')
+    comissoesPix: pedidos.filter(p => p.comissao_cobranca_status === 'pendente' && p.comissao_cobranca === 'pix'),
+    boletosMensais: boletosMensais_(pedidos),
+    fretesReceber: pedidos.filter(p => p.frete_cobranca_status === 'pendente')
   };
+}
+
+/** Comissões de pagamento combinado em boleto mensal, agrupadas por vendedor e mês da entrega. */
+function boletosMensais_(pedidos) {
+  const nomes = {}; lerTudo('Usuarios').forEach(u => { nomes[u.id] = u.empresa || u.nome; });
+  const grupos = {};
+  pedidos.filter(p => p.comissao_cobranca_status === 'pendente' && p.comissao_cobranca === 'boleto_mensal').forEach(p => {
+    const mes = String(p.entregue_em || p.atualizado_em).slice(0, 7);
+    const k = p.vendedor_id + '|' + mes;
+    grupos[k] = grupos[k] || { vendedor_id: p.vendedor_id, vendedor: nomes[p.vendedor_id] || p.vendedor_id, mes: mes, total: 0, pedidos: [] };
+    grupos[k].total = arred(grupos[k].total + num(p.comissao));
+    grupos[k].pedidos.push(p.id);
+  });
+  return Object.keys(grupos).map(k => grupos[k]);
 }
 
 function adminDefinirStatusUsuario(token, usuarioId, status) {
@@ -918,11 +943,23 @@ function adminMarcarRepasse(token, pedidoId) {
   return true;
 }
 
-function adminMarcarCobranca(token, pedidoId) {
+/** tipo: 'comissao' (vendedor) ou 'frete' (comprador). Aceita uma lista de pedidos (boleto mensal). */
+function adminMarcarCobranca(token, pedidoIds, tipo) {
   const u = admin_(token);
-  atualizar('Pedidos', pedidoId, { cobranca_status: 'recebida', atualizado_em: agora() });
-  historico_(pedidoId, '', '', u.id, 'Comissão/frete do pagamento combinado recebidos');
+  [].concat(pedidoIds).forEach(id => {
+    const campo = tipo === 'frete' ? 'frete_cobranca_status' : 'comissao_cobranca_status';
+    const m = {}; m[campo] = 'recebida';
+    atualizar('Pedidos', id, m);
+    historico_(id, '', '', u.id, tipo === 'frete' ? 'Frete Carambeí recebido do comprador' : 'Comissão recebida do vendedor');
+  });
   return true;
+}
+
+/** O vendedor muda como prefere pagar a comissão dos pedidos combinados. */
+function atualizarCobrancaComissao(token, forma) {
+  const u = usuarioLogado_(token);
+  atualizar('Usuarios', u.id, { cobranca_comissao: forma === 'boleto_mensal' ? 'boleto_mensal' : 'pix' });
+  return acharPor('Usuarios', 'id', u.id);
 }
 
 /** Valores públicos usados nas telas (ex.: prévia de quanto o vendedor recebe). */
@@ -942,6 +979,8 @@ function avisar_(para, assunto, corpo) {
 /* ---------- utilidades ---------- */
 const CONDICOES = ['Novo', 'Semi-novo', 'Reformado'];
 const ENTREGAS = ['Retirada no local', 'Entrega própria', 'Logística Carambeí'];
+const COBRANCAS = { pix: 'Pix a cada pedido entregue', boleto_mensal: 'Boleto mensal (soma do mês)' };
+const opts2 = (mapa, sel) => Object.keys(mapa).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${mapa[k]}</option>`).join('');
 const PAGAMENTOS = { app: 'Pagar pelo app (Pix, cartão ou boleto)', combinado: 'Combinar com o vendedor' };
 const TECNICOS = [['norma', 'Norma'], ['dimensoes_mm', 'Dimensões (mm)'], ['entradas', 'Entradas de garfo'], ['face', 'Face'],
   ['madeira', 'Madeira'], ['fixacao', 'Fixação'], ['carga_estatica_kg', 'Carga estática (kg)'], ['carga_dinamica_kg', 'Carga dinâmica (kg)'],
@@ -1031,7 +1070,9 @@ function telaCadastro() {
   $('#app').innerHTML = `
     <div class="card"><h2>Complete seu cadastro</h2>
       <form id="fCad" onsubmit="event.preventDefault(); salvarCadastro()">
-        <label>Você quer</label><select name="tipo"><option value="comprador">Comprar pallets</option><option value="vendedor">Vender pallets (e também comprar)</option></select>
+        <label>Você quer</label><select name="tipo" onchange="$('#boxCob').style.display = this.value === 'vendedor' ? 'block' : 'none'"><option value="comprador">Comprar pallets</option><option value="vendedor">Vender pallets (e também comprar)</option></select>
+        <div id="boxCob" style="display:none"><label>Comissão de vendas com pagamento combinado: como prefere pagar?</label>
+          <select name="cobranca_comissao">${opts2(COBRANCAS)}</select></div>
         <label>Nome</label><input name="nome" required>
         <label>Empresa (opcional)</label><input name="empresa">
         <label>CNPJ ou CPF</label><input name="cnpj_cpf">
@@ -1175,8 +1216,8 @@ function cardPedido(p) {
         <div class="muted">${esc(p.quantidade)} un · ${brl(p.subtotal)} + frete ${p.frete === '' ? 'a cotar' : brl(p.frete)} = <b>${p.total === '' ? '—' : brl(p.total)}</b></div>
         <div class="muted">Entrega: ${esc({ retirada: 'retirada', vendedor: 'pelo vendedor', agenciadora: 'Logística Carambeí' }[p.logistica] || p.logistica)} · Pagamento: ${p.forma_pagamento === 'app' ? 'pelo app' : 'combinado'}</div>
         <div class="muted">${p.papel === 'vendedor' ? 'Comprador' : 'Vendedor'}: ${esc(p.outro_nome)}</div>
-        ${p.papel !== 'comprador' && p.comissao !== '' ? `<div class="muted">Comissão da plataforma: ${brl(p.comissao)}${p.repasse_valor !== '' ? ' · repasse ao vendedor ' + brl(p.repasse_valor) + ' (' + esc(p.repasse_status) + ')' : ''}${p.cobranca_valor !== '' ? ' · a pagar à Carambeí ' + brl(p.cobranca_valor) + ' (' + esc(p.cobranca_status) + ')' : ''}</div>` : ''}
-        ${p.papel === 'comprador' && p.forma_pagamento === 'combinado' && p.logistica === 'agenciadora' ? '<div class="muted">O frete Carambeí é pago à Carambeí.</div>' : ''}</div></div>
+        ${p.papel !== 'comprador' && p.comissao !== '' ? `<div class="muted">Comissão da plataforma: ${brl(p.comissao)}${p.repasse_valor !== '' ? ' · repasse ao vendedor ' + brl(p.repasse_valor) + ' (' + esc(p.repasse_status) + ')' : ''}${p.comissao_cobranca_status ? ' · a pagar à Carambeí por ' + (p.comissao_cobranca === 'boleto_mensal' ? 'boleto mensal' : 'Pix') + ' (' + esc(p.comissao_cobranca_status) + ')' : ''}</div>` : ''}
+        ${p.papel === 'comprador' && p.forma_pagamento === 'combinado' && p.logistica === 'agenciadora' ? `<div class="muted">O frete (${p.frete === '' ? 'a cotar' : brl(p.frete)}) é pago à Carambeí Pallets${p.frete_cobranca_status ? ' · ' + esc(p.frete_cobranca_status) : ''}.</div>` : ''}</div></div>
     <div class="tempo">${p.historico.map(h => `<div><b>${esc(h.status_novo)}</b> <span class="muted">${dataBR(h.data)}</span>${h.comentario ? '<br>' + esc(h.comentario) : ''}</div>`).join('')}</div>
     ${pagar}${acoes}${zap}${aval}</div>`;
 }
@@ -1354,16 +1395,22 @@ async function telaAdmin() {
     <h2>Frete Carambeí a cotar</h2>
     ${d.freteACotar.map(p => `<div class="card"><b>${esc(p.id)}</b> · ${esc(p.quantidade)} un · ${esc(p.distancia_km)} km<div class="muted">${esc(p.endereco_entrega)}</div>
       <div class="linha"><input id="fr-${esc(p.id)}" type="number" step="0.01" placeholder="Frete R$"><button class="btn peq" onclick="definirFrete('${esc(p.id)}')">Salvar frete</button></div></div>`).join('') || '<p class="muted">Nada a cotar.</p>'}
-    <h2>A receber (pagamento combinado)</h2>
-    ${d.cobrancas.map(p => `<div class="card"><b>${esc(p.id)}</b> · receber <b>${brl(p.cobranca_valor)}</b>
-      <div class="muted">comissão ${brl(p.comissao)} (vendedor)${p.logistica === 'agenciadora' ? ' + frete ' + brl(p.frete) + ' (comprador)' : ''}</div>
-      <button class="btn peq" onclick="receber('${esc(p.id)}')">Marcar recebido</button></div>`).join('') || '<p class="muted">Nada a receber.</p>'}
+    <h2>Comissões a receber: Pix por pedido</h2>
+    ${d.comissoesPix.map(p => `<div class="card"><b>${esc(p.id)}</b> · comissão <b>${brl(p.comissao)}</b> <span class="muted">(vendedor paga)</span>
+      <button class="btn peq" onclick="receber(['${esc(p.id)}'],'comissao')">Marcar recebido</button></div>`).join('') || '<p class="muted">Nada pendente.</p>'}
+    <h2>Comissões a receber: boleto mensal</h2>
+    ${d.boletosMensais.map(g => `<div class="card"><b>${esc(g.vendedor)}</b> · ${esc(g.mes.slice(5))}/${esc(g.mes.slice(0, 4))} · boleto de <b>${brl(g.total)}</b>
+      <div class="muted">${g.pedidos.length} pedido(s): ${g.pedidos.map(esc).join(', ')}</div>
+      <button class="btn peq" onclick='receber(${JSON.stringify(g.pedidos)},"comissao")'>Marcar boleto pago</button></div>`).join('') || '<p class="muted">Nada pendente.</p>'}
+    <h2>Frete Carambeí a receber dos compradores</h2>
+    ${d.fretesReceber.map(p => `<div class="card"><b>${esc(p.id)}</b> · frete <b>${brl(p.frete)}</b> <span class="muted">(comprador paga)</span>
+      <button class="btn peq" onclick="receber(['${esc(p.id)}'],'frete')">Marcar recebido</button></div>`).join('') || '<p class="muted">Nada pendente.</p>'}
     <h2>Repasses aos vendedores</h2>
     ${d.repasses.map(p => `<div class="card"><b>${esc(p.id)}</b> · repassar <b>${brl(p.repasse_valor)}</b> <span class="muted">(comissão ${brl(p.comissao)})</span>
       <button class="btn peq" onclick="repassar('${esc(p.id)}')">Marcar repasse feito</button></div>`).join('') || '<p class="muted">Nenhum repasse pendente.</p>'}`;
 }
 async function definirFrete(id) { await api('adminDefinirFrete', est.token, id, $('#fr-' + id).value); telaAdmin(); }
-async function receber(id) { if (await dialogo('Confirmar o recebimento do pedido ' + id + '?')) { await api('adminMarcarCobranca', est.token, id); telaAdmin(); } }
+async function receber(ids, tipo) { if (await dialogo('Confirmar o recebimento (' + ids.join(', ') + ')?')) { await api('adminMarcarCobranca', est.token, ids, tipo); telaAdmin(); } }
 async function repassar(id) { if (await dialogo('Confirmar que o repasse do pedido ' + id + ' foi feito?')) { await api('adminMarcarRepasse', est.token, id); telaAdmin(); } }
 async function decidir(id, st) { await api('adminDefinirStatusUsuario', est.token, id, st); telaAdmin(); }
 
@@ -1372,8 +1419,13 @@ function telaPerfil() {
   const u = est.usuario;
   $('#app').innerHTML = `<div class="card"><h2>${esc(u.nome)}</h2>
     <p class="muted">${esc(u.empresa)}<br>${esc(u.email)}<br>${esc(u.whatsapp)}<br>${esc(u.cidade)}-${esc(u.uf)}<br>Perfil: ${esc(u.tipo)} (${esc(u.status)})</p>
+    ${u.tipo === 'vendedor' ? `<label>Comissão das vendas com pagamento combinado (10%)</label>
+      <select onchange="mudarCobranca(this.value)">${opts2(COBRANCAS, u.cobranca_comissao || 'pix')}</select>
+      <p class="muted">Nas vendas pagas pelo app, a comissão já sai descontada do repasse.</p>` : ''}
     <button class="btn sec" onclick="sair()">Sair</button></div>`;
 }
+
+async function mudarCobranca(v) { est.usuario = await api('atualizarCobrancaComissao', est.token, v); aviso('Preferência salva'); }
 
 /* ---------- início ---------- */
 (async function () {
@@ -1406,8 +1458,9 @@ function telaPerfil() {
   function popular() {
     setup();
     store.mails = [];
+    const COB = { 'U-0002': 'pix', 'U-0003': 'boleto_mensal', 'U-0004': 'boleto_mensal', 'U-0005': 'pix', 'U-0006': 'pix' };
     const u = (id, tipo, nome, empresa, email, whats, cidade, status) =>
-      inserir('Usuarios', { id, tipo, nome, empresa, email, whatsapp: whats, cidade, uf: 'PR', status, criado_em: agora() });
+      inserir('Usuarios', { id, tipo, nome, empresa, email, whatsapp: whats, cidade, uf: 'PR', status, cobranca_comissao: COB[id] || '', criado_em: agora() });
     // U-0001 = Carambeí (admin), criado pelo setup(). Lançamento: Curitiba e região, 5 vendedores
     u('U-0002', 'vendedor', 'Marcos Lima', 'Pallets Araucária', 'vendedor@demo.com', '41999990001', 'Araucária', 'aprovado');
     u('U-0003', 'vendedor', 'Ana Souza', 'Pallets Colombo', 'semfrota@demo.com', '41999990002', 'Colombo', 'aprovado');

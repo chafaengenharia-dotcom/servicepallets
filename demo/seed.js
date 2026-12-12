@@ -17,8 +17,9 @@
   function popular() {
     setup();
     store.mails = [];
+    const COB = { 'U-0002': 'pix', 'U-0003': 'boleto_mensal', 'U-0004': 'boleto_mensal', 'U-0005': 'pix', 'U-0006': 'pix' };
     const u = (id, tipo, nome, empresa, email, whats, cidade, status) =>
-      inserir('Usuarios', { id, tipo, nome, empresa, email, whatsapp: whats, cidade, uf: 'PR', status, criado_em: agora() });
+      inserir('Usuarios', { id, tipo, nome, empresa, email, whatsapp: whats, cidade, uf: 'PR', status, cobranca_comissao: COB[id] || '', criado_em: agora() });
     // U-0001 = Carambeí (admin), criado pelo setup(). Lançamento: Curitiba e região, 5 vendedores
     u('U-0002', 'vendedor', 'Marcos Lima', 'Pallets Araucária', 'vendedor@demo.com', '41999990001', 'Araucária', 'aprovado');
     u('U-0003', 'vendedor', 'Ana Souza', 'Pallets Colombo', 'semfrota@demo.com', '41999990002', 'Colombo', 'aprovado');

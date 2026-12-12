@@ -48,6 +48,8 @@
 /* ---------- utilidades ---------- */
 const CONDICOES = ['Novo', 'Semi-novo', 'Reformado'];
 const ENTREGAS = ['Retirada no local', 'Entrega própria', 'Logística Carambeí'];
+const COBRANCAS = { pix: 'Pix a cada pedido entregue', boleto_mensal: 'Boleto mensal (soma do mês)' };
+const opts2 = (mapa, sel) => Object.keys(mapa).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${mapa[k]}</option>`).join('');
 const PAGAMENTOS = { app: 'Pagar pelo app (Pix, cartão ou boleto)', combinado: 'Combinar com o vendedor' };
 const TECNICOS = [['norma', 'Norma'], ['dimensoes_mm', 'Dimensões (mm)'], ['entradas', 'Entradas de garfo'], ['face', 'Face'],
   ['madeira', 'Madeira'], ['fixacao', 'Fixação'], ['carga_estatica_kg', 'Carga estática (kg)'], ['carga_dinamica_kg', 'Carga dinâmica (kg)'],
@@ -137,7 +139,9 @@ function telaCadastro() {
   $('#app').innerHTML = `
     <div class="card"><h2>Complete seu cadastro</h2>
       <form id="fCad" onsubmit="event.preventDefault(); salvarCadastro()">
-        <label>Você quer</label><select name="tipo"><option value="comprador">Comprar pallets</option><option value="vendedor">Vender pallets (e também comprar)</option></select>
+        <label>Você quer</label><select name="tipo" onchange="$('#boxCob').style.display = this.value === 'vendedor' ? 'block' : 'none'"><option value="comprador">Comprar pallets</option><option value="vendedor">Vender pallets (e também comprar)</option></select>
+        <div id="boxCob" style="display:none"><label>Comissão de vendas com pagamento combinado: como prefere pagar?</label>
+          <select name="cobranca_comissao">${opts2(COBRANCAS)}</select></div>
         <label>Nome</label><input name="nome" required>
         <label>Empresa (opcional)</label><input name="empresa">
         <label>CNPJ ou CPF</label><input name="cnpj_cpf">
@@ -281,8 +285,8 @@ function cardPedido(p) {
         <div class="muted">${esc(p.quantidade)} un · ${brl(p.subtotal)} + frete ${p.frete === '' ? 'a cotar' : brl(p.frete)} = <b>${p.total === '' ? '—' : brl(p.total)}</b></div>
         <div class="muted">Entrega: ${esc({ retirada: 'retirada', vendedor: 'pelo vendedor', agenciadora: 'Logística Carambeí' }[p.logistica] || p.logistica)} · Pagamento: ${p.forma_pagamento === 'app' ? 'pelo app' : 'combinado'}</div>
         <div class="muted">${p.papel === 'vendedor' ? 'Comprador' : 'Vendedor'}: ${esc(p.outro_nome)}</div>
-        ${p.papel !== 'comprador' && p.comissao !== '' ? `<div class="muted">Comissão da plataforma: ${brl(p.comissao)}${p.repasse_valor !== '' ? ' · repasse ao vendedor ' + brl(p.repasse_valor) + ' (' + esc(p.repasse_status) + ')' : ''}${p.cobranca_valor !== '' ? ' · a pagar à Carambeí ' + brl(p.cobranca_valor) + ' (' + esc(p.cobranca_status) + ')' : ''}</div>` : ''}
-        ${p.papel === 'comprador' && p.forma_pagamento === 'combinado' && p.logistica === 'agenciadora' ? '<div class="muted">O frete Carambeí é pago à Carambeí.</div>' : ''}</div></div>
+        ${p.papel !== 'comprador' && p.comissao !== '' ? `<div class="muted">Comissão da plataforma: ${brl(p.comissao)}${p.repasse_valor !== '' ? ' · repasse ao vendedor ' + brl(p.repasse_valor) + ' (' + esc(p.repasse_status) + ')' : ''}${p.comissao_cobranca_status ? ' · a pagar à Carambeí por ' + (p.comissao_cobranca === 'boleto_mensal' ? 'boleto mensal' : 'Pix') + ' (' + esc(p.comissao_cobranca_status) + ')' : ''}</div>` : ''}
+        ${p.papel === 'comprador' && p.forma_pagamento === 'combinado' && p.logistica === 'agenciadora' ? `<div class="muted">O frete (${p.frete === '' ? 'a cotar' : brl(p.frete)}) é pago à Carambeí Pallets${p.frete_cobranca_status ? ' · ' + esc(p.frete_cobranca_status) : ''}.</div>` : ''}</div></div>
     <div class="tempo">${p.historico.map(h => `<div><b>${esc(h.status_novo)}</b> <span class="muted">${dataBR(h.data)}</span>${h.comentario ? '<br>' + esc(h.comentario) : ''}</div>`).join('')}</div>
     ${pagar}${acoes}${zap}${aval}</div>`;
 }
@@ -460,16 +464,22 @@ async function telaAdmin() {
     <h2>Frete Carambeí a cotar</h2>
     ${d.freteACotar.map(p => `<div class="card"><b>${esc(p.id)}</b> · ${esc(p.quantidade)} un · ${esc(p.distancia_km)} km<div class="muted">${esc(p.endereco_entrega)}</div>
       <div class="linha"><input id="fr-${esc(p.id)}" type="number" step="0.01" placeholder="Frete R$"><button class="btn peq" onclick="definirFrete('${esc(p.id)}')">Salvar frete</button></div></div>`).join('') || '<p class="muted">Nada a cotar.</p>'}
-    <h2>A receber (pagamento combinado)</h2>
-    ${d.cobrancas.map(p => `<div class="card"><b>${esc(p.id)}</b> · receber <b>${brl(p.cobranca_valor)}</b>
-      <div class="muted">comissão ${brl(p.comissao)} (vendedor)${p.logistica === 'agenciadora' ? ' + frete ' + brl(p.frete) + ' (comprador)' : ''}</div>
-      <button class="btn peq" onclick="receber('${esc(p.id)}')">Marcar recebido</button></div>`).join('') || '<p class="muted">Nada a receber.</p>'}
+    <h2>Comissões a receber: Pix por pedido</h2>
+    ${d.comissoesPix.map(p => `<div class="card"><b>${esc(p.id)}</b> · comissão <b>${brl(p.comissao)}</b> <span class="muted">(vendedor paga)</span>
+      <button class="btn peq" onclick="receber(['${esc(p.id)}'],'comissao')">Marcar recebido</button></div>`).join('') || '<p class="muted">Nada pendente.</p>'}
+    <h2>Comissões a receber: boleto mensal</h2>
+    ${d.boletosMensais.map(g => `<div class="card"><b>${esc(g.vendedor)}</b> · ${esc(g.mes.slice(5))}/${esc(g.mes.slice(0, 4))} · boleto de <b>${brl(g.total)}</b>
+      <div class="muted">${g.pedidos.length} pedido(s): ${g.pedidos.map(esc).join(', ')}</div>
+      <button class="btn peq" onclick='receber(${JSON.stringify(g.pedidos)},"comissao")'>Marcar boleto pago</button></div>`).join('') || '<p class="muted">Nada pendente.</p>'}
+    <h2>Frete Carambeí a receber dos compradores</h2>
+    ${d.fretesReceber.map(p => `<div class="card"><b>${esc(p.id)}</b> · frete <b>${brl(p.frete)}</b> <span class="muted">(comprador paga)</span>
+      <button class="btn peq" onclick="receber(['${esc(p.id)}'],'frete')">Marcar recebido</button></div>`).join('') || '<p class="muted">Nada pendente.</p>'}
     <h2>Repasses aos vendedores</h2>
     ${d.repasses.map(p => `<div class="card"><b>${esc(p.id)}</b> · repassar <b>${brl(p.repasse_valor)}</b> <span class="muted">(comissão ${brl(p.comissao)})</span>
       <button class="btn peq" onclick="repassar('${esc(p.id)}')">Marcar repasse feito</button></div>`).join('') || '<p class="muted">Nenhum repasse pendente.</p>'}`;
 }
 async function definirFrete(id) { await api('adminDefinirFrete', est.token, id, $('#fr-' + id).value); telaAdmin(); }
-async function receber(id) { if (await dialogo('Confirmar o recebimento do pedido ' + id + '?')) { await api('adminMarcarCobranca', est.token, id); telaAdmin(); } }
+async function receber(ids, tipo) { if (await dialogo('Confirmar o recebimento (' + ids.join(', ') + ')?')) { await api('adminMarcarCobranca', est.token, ids, tipo); telaAdmin(); } }
 async function repassar(id) { if (await dialogo('Confirmar que o repasse do pedido ' + id + ' foi feito?')) { await api('adminMarcarRepasse', est.token, id); telaAdmin(); } }
 async function decidir(id, st) { await api('adminDefinirStatusUsuario', est.token, id, st); telaAdmin(); }
 
@@ -478,8 +488,13 @@ function telaPerfil() {
   const u = est.usuario;
   $('#app').innerHTML = `<div class="card"><h2>${esc(u.nome)}</h2>
     <p class="muted">${esc(u.empresa)}<br>${esc(u.email)}<br>${esc(u.whatsapp)}<br>${esc(u.cidade)}-${esc(u.uf)}<br>Perfil: ${esc(u.tipo)} (${esc(u.status)})</p>
+    ${u.tipo === 'vendedor' ? `<label>Comissão das vendas com pagamento combinado (10%)</label>
+      <select onchange="mudarCobranca(this.value)">${opts2(COBRANCAS, u.cobranca_comissao || 'pix')}</select>
+      <p class="muted">Nas vendas pagas pelo app, a comissão já sai descontada do repasse.</p>` : ''}
     <button class="btn sec" onclick="sair()">Sair</button></div>`;
 }
+
+async function mudarCobranca(v) { est.usuario = await api('atualizarCobrancaComissao', est.token, v); aviso('Preferência salva'); }
 
 /* ---------- início ---------- */
 (async function () {
