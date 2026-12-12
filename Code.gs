@@ -67,7 +67,9 @@ function setup() {
   if (props.getProperty('DB_ID')) {
     ss = SpreadsheetApp.openById(props.getProperty('DB_ID'));
   } else {
-    ss = SpreadsheetApp.create('ServicePallets_DB');
+    // Script criado dentro da planilha (Extensões > Apps Script): usa a própria planilha como banco.
+    // Script avulso: cria uma planilha nova.
+    ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.create('ServicePallets_DB');
     props.setProperty('DB_ID', ss.getId());
   }
   Object.keys(ABAS).forEach(nome => {
@@ -83,7 +85,12 @@ function setup() {
   const cfg = ss.getSheetByName('Config');
   if (cfg.getLastRow() < 2) cfg.getRange(2, 1, CONFIG_PADRAO.length, 3).setValues(CONFIG_PADRAO);
 
-  if (!props.getProperty('PASTA_FOTOS_ID')) props.setProperty('PASTA_FOTOS_ID', DriveApp.createFolder('ServicePallets_Fotos').getId());
+  if (!props.getProperty('PASTA_FOTOS_ID')) {
+    // A pasta de fotos fica ao lado da planilha
+    const pais = DriveApp.getFileById(ss.getId()).getParents();
+    const pai = pais.hasNext() ? pais.next() : DriveApp.getRootFolder();
+    props.setProperty('PASTA_FOTOS_ID', pai.createFolder('ServicePallets_Fotos').getId());
+  }
 
   if (!acharPor('Usuarios', 'email', EMAIL_ADMIN)) {
     inserir('Usuarios', {

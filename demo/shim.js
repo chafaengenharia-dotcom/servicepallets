@@ -53,7 +53,7 @@
     getUrl: () => '(planilha simulada no navegador)',
     getId: () => 'demo-db'
   };
-  window.SpreadsheetApp = { create: () => planilha, openById: () => planilha };
+  window.SpreadsheetApp = { create: () => planilha, openById: () => planilha, getActiveSpreadsheet: () => planilha };
 
   /* ---------- Propriedades, cache, trava ---------- */
   window.PropertiesService = {
@@ -84,6 +84,8 @@
   /* ---------- Drive, gatilhos, utilidades ---------- */
   window.DriveApp = {
     createFolder: () => ({ getId: () => 'pasta-demo' }),
+    getFileById: () => ({ getParents: () => ({ hasNext: () => false }) }),
+    getRootFolder: () => ({ createFolder: () => ({ getId: () => 'pasta-demo' }) }),
     Access: {}, Permission: {}
   };
   const encadear = () => new Proxy({}, { get: () => () => encadear() });
