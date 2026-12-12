@@ -47,6 +47,15 @@
 <div id="msg"></div>
 
 <script>
+// Mostra na tela qualquer erro de JavaScript (ajuda a diagnosticar a instalação)
+window.onerror = function (msg, arq, linha) {
+  var el = document.getElementById('app');
+  if (el) el.innerHTML = '<div class="card" style="border:2px solid #b00020"><b>Erro ao carregar o app</b><br>' +
+    String(msg).replace(/</g, '&lt;') + ' (linha ' + linha + ')<br><span class="muted">Mande um print desta mensagem.</span></div>';
+};
+</script>
+
+<script>
 /* =====================================================================
  * ServicePallets — SIMULADOR DO GOOGLE APPS SCRIPT NO NAVEGADOR
  * Faz o mesmo Code.gs rodar sem Google: a "planilha" fica no navegador
@@ -986,6 +995,8 @@ function avisar_(para, assunto, corpo) {
 </script>
 <script>
 /* ---------- utilidades ---------- */
+// O Apps Script trata duas barras seguidas dentro do código como comentário e corta a linha; por isso o link é montado assim
+const WHATSAPP = 'https:/' + '/wa.me/';
 const CONDICOES = ['Novo', 'Semi-novo', 'Reformado'];
 const ENTREGAS = ['Retirada no local', 'Entrega própria', 'Logística Carambeí'];
 const COBRANCAS = { pix: 'Pix a cada pedido entregue', boleto_mensal: 'Boleto mensal (soma do mês)' };
@@ -1212,7 +1223,7 @@ async function telaPedidos() {
   $('#lista').innerHTML = lista.length ? lista.map(cardPedido).join('') : '<p class="muted">Você ainda não tem pedidos.</p>';
 }
 function cardPedido(p) {
-  const zap = p.outro_whatsapp ? `<a class="btn sec peq" target="_blank" href="https://wa.me/55${esc(p.outro_whatsapp)}?text=${encodeURIComponent('Olá! Sobre o pedido ' + p.id + ' no ServicePallets')}">WhatsApp</a>` : '';
+  const zap = p.outro_whatsapp ? `<a class="btn sec peq" target="_blank" href="${WHATSAPP}55${esc(p.outro_whatsapp)}?text=${encodeURIComponent('Olá! Sobre o pedido ' + p.id + ' no ServicePallets')}">WhatsApp</a>` : '';
   const acoes = p.acoes.map(s => `<button class="btn peq ${s === 'Recusado' || s === 'Cancelado' ? 'sec' : ''}" onclick="mudar('${esc(p.id)}','${esc(s)}')">${esc(s)}</button>`).join('');
   const pagar = p.papel === 'comprador' && p.status === 'Aguardando pagamento'
     ? (p.frete === '' ? '<p class="muted">Aguardando a Carambeí informar o frete.</p>'
